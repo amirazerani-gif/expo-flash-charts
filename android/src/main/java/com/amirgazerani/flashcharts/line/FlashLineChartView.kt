@@ -15,9 +15,11 @@ import com.amirgazerani.flashcharts.line.records.LineDatasetRecord
 import com.amirgazerani.flashcharts.line.records.TouchRecord
 import com.amirgazerani.flashcharts.line.records.XAxisRecord
 import com.amirgazerani.flashcharts.line.records.YAxisRecord
+import com.amirgazerani.flashcharts.line.listeners.ValueSelectedListener
 import com.github.mikephil.charting.charts.LineChart
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
+import expo.modules.kotlin.viewevent.EventDispatcher
 
 class FlashLineChartView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
     // Let Android measure and lay out the chart child instead of React Native's layout engine.
@@ -39,6 +41,10 @@ class FlashLineChartView(context: Context, appContext: AppContext) : ExpoView(co
     private var legendDirty = true
     private var touchDirty = true
 
+    // Native -> JS events. Each property name must equal its name in Events(...) in the module.
+    private val onValueSelected by EventDispatcher()
+    private val onNothingSelected by EventDispatcher()
+
     private val chart = LineChart(context).apply {
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -50,6 +56,13 @@ class FlashLineChartView(context: Context, appContext: AppContext) : ExpoView(co
 
     init {
         addView(chart)
+        chart.setOnChartValueSelectedListener(                // new
+            ValueSelectedListener(
+                timeReference = { timeReference },
+                onSelected = { payload -> onValueSelected(payload) },
+                onCleared = { onNothingSelected(emptyMap()) }
+            )
+        )
     }
 
     private val timeReference: Double

@@ -8,6 +8,7 @@ import type {
   LineChartProps,
   LineDataset,
   TouchConfig,
+  ValueSelectedEvent,
   XAxisConfig,
   YAxisConfig,
 } from './LineChart.types';
@@ -22,6 +23,8 @@ type NativeLineChartProps = {
   legend?: LegendConfig;
   touch?: TouchConfig;
   animation?: AnimationConfig;
+  onValueSelected?: (event: { nativeEvent: ValueSelectedEvent }) => void;
+  onNothingSelected?: () => void;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -44,12 +47,23 @@ export default function LineChart({
   legend,
   touch,
   animation,
+  onValueSelected,
+  onNothingSelected,
   style,
 }: LineChartProps) {
   const nativeDatasets = React.useMemo<NativeLineDataset[]>(
     () => datasets.map(({ color, ...rest }) => ({ ...rest, color: toNativeColor(color) })),
     [datasets]
   );
+
+   const handleValueSelected = React.useCallback(
+     (event: { nativeEvent: ValueSelectedEvent }) => onValueSelected?.(event.nativeEvent),
+     [onValueSelected]
+   );
+   const handleNothingSelected = React.useCallback(
+     () => onNothingSelected?.(),
+     [onNothingSelected]
+   );
 
   return (
     <NativeLineChart
@@ -60,6 +74,8 @@ export default function LineChart({
       legend={legend}
       touch={touch}
       animation={animation}
+      onValueSelected={onValueSelected ? handleValueSelected : undefined}
+      onNothingSelected={onNothingSelected ? handleNothingSelected : undefined}
       style={style}
     />
   );

@@ -15,6 +15,8 @@ class ExpoFlashChartsModule : Module() {
     Name("ExpoFlashCharts")
 
     View(FlashLineChartView::class) {
+      Events("onValueSelected", "onNothingSelected")
+
       Prop("datasets") { view: FlashLineChartView, value: List<LineDatasetRecord> ->
         view.setDatasets(value)
       }

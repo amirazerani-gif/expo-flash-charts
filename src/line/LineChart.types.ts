@@ -98,7 +98,10 @@ export type LegendConfig = {
  * so the page can scroll when a swipe starts on the chart.
  */
 export type TouchConfig = {
-  /** Tapping (or dragging across) the chart draws crosshair lines on the nearest point. */
+  /**
+   * Tapping (or dragging across) the chart draws crosshair lines on the nearest point.
+   * `onValueSelected` and `onNothingSelected` only fire while this is on.
+   */
   highlight?: boolean;
   /** One-finger panning when the chart is zoomed in. */
   drag?: boolean;
@@ -148,6 +151,7 @@ export type AnimationConfig = {
   /** The speed curve. Default: 'easeOutCubic'. */
   easing?: AnimationEasing;
 };
+
 export type StreamingConfig = {
   /** Oldest points are dropped past this count. */
   maxPoints?: number;
@@ -160,8 +164,11 @@ export type StreamingConfig = {
 };
 
 export type ValueSelectedEvent = {
+  /** Index into `datasets` of the dataset the selected point belongs to. */
   datasetIndex: number;
+  /** The point's real x value, with `xAxis.timeReference` already added back. */
   x: number;
+  /** The point's data value, as you passed it in, whichever y-axis the dataset uses. */
   y: number;
 };
 
@@ -178,7 +185,12 @@ export type LineChartProps = {
   touch?: TouchConfig;
   animation?: AnimationConfig;
   streaming?: StreamingConfig;
+  /**
+   * Called when a point is selected by tapping, or by dragging across the chart. Fires when the
+   * selected point changes, not on every touch move. Needs `touch.highlight` (default: true).
+   */
   onValueSelected?: (event: ValueSelectedEvent) => void;
+  /** Called when the selection is cleared, for example by tapping empty space. Needs `touch.highlight`. */
   onNothingSelected?: () => void;
   style?: StyleProp<ViewStyle>;
 };
