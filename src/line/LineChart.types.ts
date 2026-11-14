@@ -174,7 +174,9 @@ export type ValueSelectedEvent = {
 
 export type LineChartProps = {
   /**
-   * Chart data. When `streaming` is set, this only seeds the chart once on
+   * Chart data. Whenever this prop changes it replaces everything on the chart, including points added
+   * with `ref.append`, so keep the array stable (a module-level constant or `useMemo`) when you use the
+   * ref methods. When `streaming` is set, this only seeds the chart once on
    * mount; use `ref.setData` to replace data afterwards.
    */
   datasets: LineDataset[];
@@ -195,11 +197,38 @@ export type LineChartProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-// LineChartRef: each method now returns a Promise
+/**
+ * Methods you call through a ref: `ref.current?.append(...)`. Every call crosses to the native side,
+ * so each returns a Promise. It resolves when the chart has been updated and rejects, with a message,
+ * when the call is invalid (see each method).
+ */
 export type LineChartRef = {
+  /**
+   * Adds points to the end of one dataset and redraws once.
+   * - Points must be in ascending x order, at or after the dataset's last x. The native library assumes sorted data.
+   * - x is a real value: `xAxis.timeReference` is subtracted for you.
+   * - Rejects if the chart has no data or `datasetIndex` does not exist.
+   * - Appended points live only in the native chart. A changed `datasets` prop or a `setData` call replaces them,
+   *   and so does changing `xAxis.timeReference`, so set the reference once before you start appending.
+   */
   append(datasetIndex: number, points: LinePoint[]): Promise<void>;
+  /**
+   * Replaces all datasets. Same effect as passing a new `datasets` prop, including playing the
+   * `animation` prop if you set one.
+   */
   setData(datasets: LineDataset[]): Promise<void>;
+  /** Removes all data and leaves the chart empty. Same as `setData([])`. */
   clear(): Promise<void>;
+  /**
+   * Moves the left edge of the visible window to `x`, a real x value. It only has a visible effect
+   * when the chart is zoomed in (for example after `setVisibleXRange`).
+   * Rejects if the chart has no data yet.
+   */
   moveToX(x: number): Promise<void>;
+  /**
+   * Sets the widest x range that is visible at once, in data units. A chart holding 50 units of data
+   * and a range of 10 zooms in to show about 10 units.
+   * Rejects if the chart has no data yet.
+   */
   setVisibleXRange(range: number): Promise<void>;
 };

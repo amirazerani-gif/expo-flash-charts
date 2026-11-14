@@ -16,6 +16,11 @@ import com.amirgazerani.flashcharts.line.records.TouchRecord
 import com.amirgazerani.flashcharts.line.records.XAxisRecord
 import com.amirgazerani.flashcharts.line.records.YAxisRecord
 import com.amirgazerani.flashcharts.line.listeners.ValueSelectedListener
+import com.amirgazerani.flashcharts.line.mappers.AppendBatch
+import com.amirgazerani.flashcharts.line.mappers.applyAppends
+import com.amirgazerani.flashcharts.line.mappers.toEntry
+import com.amirgazerani.flashcharts.line.records.PointRecord
+import com.github.mikephil.charting.data.LineData
 import com.github.mikephil.charting.charts.LineChart
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
@@ -128,9 +133,53 @@ class FlashLineChartView(context: Context, appContext: AppContext) : ExpoView(co
         if (!animated) chart.invalidate()
     }
 
+    // Ref methods. Expo calls these from JS (AsyncFunction in the module), on the UI thread.
+    // A throw here becomes a rejected Promise on the JS side.
+
+    /** Entry point of ref.append: validate, convert, then hand a list of batches to the flush. */
+    fun append(datasetIndex: Int, points: List<PointRecord>) {
+        val data = requireData("append")
+        if (datasetIndex < 0 || datasetIndex >= data.dataSetCount) {
+            throw IllegalArgumentException(
+                "append: datasetIndex $datasetIndex does not exist (the chart has ${data.dataSetCount} datasets)"
+            )
+        }
+        if (points.isEmpty()) return
+        val entries = points.map { toEntry(it, timeReference) }
+        flushAppends(listOf(AppendBatch(datasetIndex, entries)))
+    }
+
+    /** Applies batches to the chart in one pass. Streaming will call this from a frame callback. */
+    private fun flushAppends(batches: List<AppendBatch>) {
+        applyAppends(chart, batches)
+    }
+
+    /** Same path as the `datasets` prop: store, mark dirty, apply. */
+    fun replaceData(value: List<LineDatasetRecord>) {
+        setDatasets(value)
+        applyPendingChanges()
+    }
+
+    fun clearData() = replaceData(emptyList())
+
+    fun moveToX(x: Double) {
+        requireData("moveToX")
+        chart.moveViewToX((x - timeReference).toFloat())
+    }
+
+    fun setVisibleXRange(range: Double) {
+        requireData("setVisibleXRange")
+        chart.setVisibleXRangeMaximum(range.toFloat())
+        chart.invalidate()
+    }
+
+    private fun requireData(method: String): LineData =
+        chart.data ?: throw IllegalStateException("$method: the chart has no data yet, set datasets first")
+
     private fun refreshData() {
         if (datasets.isEmpty()) chart.clear() else chart.data = buildLineData(datasets, timeReference)
     }
+
 
     private fun refreshAxes() {
         val usesRightAxis = datasets.any { it.axis == AxisSide.RIGHT }

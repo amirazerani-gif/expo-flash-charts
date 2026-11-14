@@ -4,6 +4,7 @@ import com.amirgazerani.flashcharts.line.FlashLineChartView
 import com.amirgazerani.flashcharts.line.records.AnimationRecord
 import com.amirgazerani.flashcharts.line.records.LegendRecord
 import com.amirgazerani.flashcharts.line.records.LineDatasetRecord
+import com.amirgazerani.flashcharts.line.records.PointRecord
 import com.amirgazerani.flashcharts.line.records.TouchRecord
 import com.amirgazerani.flashcharts.line.records.XAxisRecord
 import com.amirgazerani.flashcharts.line.records.YAxisRecord
@@ -37,6 +38,24 @@ class ExpoFlashChartsModule : Module() {
       }
       Prop("animation") { view: FlashLineChartView, value: AnimationRecord? ->
         view.setAnimation(value)
+      }
+
+      // Ref methods: JS calls these on the chart's ref. Each receives the native view first,
+      // then the arguments in the order JS passes them.
+      AsyncFunction("append") { view: FlashLineChartView, datasetIndex: Int, points: List<PointRecord> ->
+        view.append(datasetIndex, points)
+      }
+      AsyncFunction("setData") { view: FlashLineChartView, datasets: List<LineDatasetRecord> ->
+        view.replaceData(datasets)
+      }
+      AsyncFunction("clear") { view: FlashLineChartView ->
+        view.clearData()
+      }
+      AsyncFunction("moveToX") { view: FlashLineChartView, x: Double ->
+        view.moveToX(x)
+      }
+      AsyncFunction("setVisibleXRange") { view: FlashLineChartView, range: Double ->
+        view.setVisibleXRange(range)
       }
 
       OnViewDidUpdateProps { view: FlashLineChartView ->

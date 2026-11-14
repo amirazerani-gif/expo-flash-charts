@@ -8,6 +8,7 @@ import com.github.mikephil.charting.components.YAxis
 import com.github.mikephil.charting.data.Entry
 import com.github.mikephil.charting.data.LineData
 import com.github.mikephil.charting.data.LineDataSet
+import com.amirgazerani.flashcharts.line.records.PointRecord
 
 private val palette = intArrayOf(
     Color.parseColor("#4F46E5"),
@@ -16,11 +17,14 @@ private val palette = intArrayOf(
     Color.parseColor("#EF4444")
 )
 
+/** One point from JS -> a chart entry. Subtract in Double precision, then convert: the chart only ever sees small offsets. */
+internal fun toEntry(point: PointRecord, timeReference: Double): Entry =
+    Entry((point.x - timeReference).toFloat(), point.y.toFloat())
+
 /** Records from JS -> MPAndroidChart data objects. Defaults for data styling live here. */
 internal fun buildLineData(datasets: List<LineDatasetRecord>, timeReference: Double): LineData {
     val sets = datasets.mapIndexed { index, ds ->
-        // Subtract in Double precision, then convert: the chart only ever sees small offsets.
-        val entries = ds.data.map { Entry((it.x - timeReference).toFloat(), it.y.toFloat()) }
+        val entries = ds.data.map { toEntry(it, timeReference) }
         LineDataSet(entries, ds.label ?: "").apply {
             val c = ds.color ?: palette[index % palette.size]
             color = c
