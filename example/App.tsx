@@ -6,6 +6,7 @@ import {
   type LineChartProps,
   type LineChartRef,
   type LineDataset,
+  type StreamingConfig,
   type TouchConfig,
   type ValueSelectedEvent,
   type XAxisConfig,
@@ -176,6 +177,30 @@ const LONG_TIME: LineDataset[] = [
   },
 ];
 
+// Datasets that define labels and styles but hold no points yet: the way to start an empty stream.
+const EMPTY_SEED: LineDataset[] = [{ label: 'Live', data: [], color: '#4F46E5', circles: true }];
+
+const LIVE_SEED_C: LineDataset[] = [
+  {
+    label: 'ref.setData',
+    data: [
+      { x: 0, y: 8 },
+      { x: 1, y: 3 },
+      { x: 2, y: 6 },
+    ],
+    color: '#10B981',
+    circles: true,
+  },
+];
+
+// Seeds for the stream cases: styles only, the points arrive through ref.append.
+const STREAM_SEED_1: LineDataset[] = [{ label: 'Stream', data: [], color: '#4F46E5' }];
+const STREAM_SEED_3: LineDataset[] = [
+  { label: 'A', data: [], color: '#4F46E5' },
+  { label: 'B', data: [], color: '#F59E0B' },
+  { label: 'C', data: [], color: '#10B981' },
+];
+
 // ---------------------------------------------------------------------------
 // Axis configs
 // ---------------------------------------------------------------------------
@@ -207,6 +232,8 @@ const X_TIME_NO_REF: XAxisConfig = {
   labelCount: 4,
 };
 const X_BAD_PATTERN: XAxisConfig = { format: { type: 'date', pattern: 'QQ' } };
+// Same time axis, different reference: labels must look identical, the points must survive.
+const X_TIME_SHIFTED: XAxisConfig = { ...X_TIME, timeReference: T0 + 3 * ONE_MIN };
 
 // ---------------------------------------------------------------------------
 // Legend, touch and animation configs
@@ -228,6 +255,12 @@ const ANIM_Y: AnimationConfig = { axis: 'y' };
 const ANIM_XY: AnimationConfig = { axis: 'xy' };
 const ANIM_DEFAULT: AnimationConfig = {};
 const ANIM_DURATION_ZERO: AnimationConfig = { duration: 0 };
+const STREAM_ON: StreamingConfig = {};
+const STREAM_TRIM: StreamingConfig = { maxPoints: 50 };
+const STREAM_FOLLOW: StreamingConfig = { maxPoints: 200, followLatest: true, visibleXRange: 30 };
+const STREAM_STRESS: StreamingConfig = { maxPoints: 300, followLatest: true, visibleXRange: 100 };
+const STREAM_FPS_5: StreamingConfig = { maxPoints: 100, maxFps: 5 };
+const STREAM_FPS_60: StreamingConfig = { maxPoints: 100, maxFps: 60 };
 
 const EASINGS: AnimationEasing[] = [
   'linear',
@@ -273,11 +306,21 @@ function Section({
   expect: string;
   children: React.ReactNode;
 }) {
+  const [open, setOpen] = React.useState(false);
   return (
-    <View style={{ marginBottom: 28 }}>
-      <Text style={{ fontSize: 16, fontWeight: '600' }}>{title}</Text>
-      <Text style={{ fontSize: 12, color: '#666', marginBottom: 8 }}>Expect: {expect}</Text>
-      {children}
+    <View style={{ marginBottom: 12 }}>
+      <Pressable
+        onPress={() => setOpen((o) => !o)}
+        style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8 }}>
+        <Text style={{ fontSize: 16, fontWeight: '600', flex: 1 }}>{title}</Text>
+        <Text style={{ fontSize: 16 }}>{open ? '−' : '+'}</Text>
+      </Pressable>
+      {open && (
+        <View>
+          <Text style={{ fontSize: 12, color: '#666', marginBottom: 8 }}>Expect: {expect}</Text>
+          {children}
+        </View>
+      )}
     </View>
   );
 }
@@ -571,6 +614,236 @@ function TimeAppendProbe() {
         <Button label="Append next minute" onPress={append} />
       </View>
       <TimeChart chartRef={ref} onSelected={onSelected} />
+    </View>
+  );
+}
+
+// 37: a chart seeded with datasets that hold no points yet.
+function StartEmptyProbe() {
+  const ref = React.useRef<LineChartRef>(null);
+  const nextX = React.useRef(0);
+  const add = () => {
+    const x = nextX.current++;
+    logRejection(ref.current?.append(0, [{ x, y: Math.round(2 + Math.random() * 8) }]));
+  };
+  return (
+    <View>
+      <View style={ROW}>
+        <Button label="Append point" onPress={add} />
+      </View>
+      <LineChart ref={ref} style={CHART_STYLE} datasets={EMPTY_SEED} />
+    </View>
+  );
+}
+
+// 43: change the time reference after appending. The view owns the data, so nothing is lost.
+function TimeReferenceProbe() {
+  const ref = React.useRef<LineChartRef>(null);
+  const nextMinute = React.useRef(7);
+  const [shifted, setShifted] = React.useState(false);
+
+  const append = () => {
+    const x = T0 + nextMinute.current * ONE_MIN;
+    nextMinute.current += 1;
+    logRejection(ref.current?.append(0, [{ x, y: Math.round(20 + Math.random() * 60) }]));
+  };
+
+  return (
+    <View>
+      <Readout text={`xAxis.timeReference: T0${shifted ? ' + 3 min' : ''}`} />
+      <View style={ROW}>
+        <Button label="Append next minute" onPress={append} />
+        <Button label="Change timeReference" onPress={() => setShifted((s) => !s)} />
+      </View>
+      <LineChart
+        ref={ref}
+        style={CHART_STYLE}
+        datasets={CPU_ONLY}
+        xAxis={shifted ? X_TIME_SHIFTED : X_TIME}
+      />
+    </View>
+  );
+}
+
+// A synthetic data source: a timer that calls ref.append, standing in for a websocket.
+type StreamProbeProps = {
+  datasets: LineDataset[];
+  streaming?: StreamingConfig;
+  callsPerSecond: number;
+  pointsPerCall: number;
+  /** Adds a button that unmounts and remounts the chart while the timer keeps running. */
+  showToggle?: boolean;
+};
+
+function StreamProbe({
+  datasets,
+  streaming,
+  callsPerSecond,
+  pointsPerCall,
+  showToggle,
+}: StreamProbeProps) {
+  const ref = React.useRef<LineChartRef>(null);
+  const nextX = React.useRef(0);
+  const stats = React.useRef({ calls: 0, points: 0, rejected: 0 });
+  const [running, setRunning] = React.useState(false);
+  const [visible, setVisible] = React.useState(true);
+  const [shown, setShown] = React.useState('stopped');
+
+  // One tick = one append call per dataset, each carrying `pointsPerCall` points.
+  const tick = React.useCallback(() => {
+    if (!ref.current) return; // chart hidden: nothing to feed
+    const startX = nextX.current;
+    datasets.forEach((_, d) => {
+      const points = Array.from({ length: pointsPerCall }, (_unused, i) => {
+        const x = startX + i;
+        return { x, y: Math.round(50 + 30 * Math.sin(x / 10 + d) + Math.random() * 6) };
+      });
+      stats.current.calls += 1;
+      stats.current.points += points.length;
+      ref.current?.append(d, points).catch(() => {
+        stats.current.rejected += 1;
+      });
+    });
+    nextX.current = startX + pointsPerCall;
+  }, [datasets, pointsPerCall]);
+
+  React.useEffect(() => {
+    if (!running) return;
+    const feed = setInterval(tick, 1000 / callsPerSecond);
+    const report = setInterval(() => {
+      const s = stats.current;
+      setShown(`calls ${s.calls} | points ${s.points} | rejected ${s.rejected}`);
+    }, 500);
+    return () => {
+      clearInterval(feed);
+      clearInterval(report);
+    };
+  }, [running, tick, callsPerSecond]);
+
+  return (
+    <View>
+      <Readout text={shown} />
+      <View style={ROW}>
+        <Button label={running ? 'Stop' : 'Start'} onPress={() => setRunning((r) => !r)} />
+        <Button
+          label="Clear"
+          onPress={() => {
+            nextX.current = 0;
+            logRejection(ref.current?.clear());
+          }}
+        />
+        {showToggle && (
+          <Button
+            label={visible ? 'Hide chart' : 'Show chart'}
+            onPress={() => setVisible((v) => !v)}
+          />
+        )}
+      </View>
+      {visible && (
+        <LineChart
+          ref={ref}
+          style={CHART_STYLE}
+          datasets={datasets}
+          streaming={streaming}
+          touch={TOUCH_HIGHLIGHT_ONLY}
+        />
+      )}
+    </View>
+  );
+}
+
+function Choices({
+  label,
+  options,
+  onPick,
+}: {
+  label: string;
+  options: number[];
+  onPick: (n: number) => void;
+}) {
+  return (
+    <View>
+      <Text style={LABEL}>{label}</Text>
+      <View style={ROW}>
+        {options.map((n) => (
+          <Button key={n} label={String(n)} onPress={() => onPick(n)} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+// 38: the stress screen. The three knobs set how much work the stream creates.
+function StressProbe() {
+  const [datasetCount, setDatasetCount] = React.useState(1);
+  const [calls, setCalls] = React.useState(30);
+  const [points, setPoints] = React.useState(1);
+  const bridgeCalls = datasetCount * calls;
+
+  return (
+    <View>
+      <Choices label="datasets" options={[1, 3]} onPick={setDatasetCount} />
+      <Choices
+        label="append calls per second, per dataset"
+        options={[10, 30, 60]}
+        onPick={setCalls}
+      />
+      <Choices label="points per call" options={[1, 10, 100]} onPick={setPoints} />
+      <Readout
+        text={`${datasetCount} dataset(s) | ${bridgeCalls} bridge calls/s | ${bridgeCalls * points} points/s`}
+      />
+      {/* The key remounts the probe, so a new setting starts from a clean, stopped chart. */}
+      <StreamProbe
+        key={`${datasetCount}-${calls}-${points}`}
+        datasets={datasetCount === 3 ? STREAM_SEED_3 : STREAM_SEED_1}
+        streaming={STREAM_STRESS}
+        callsPerSecond={calls}
+        pointsPerCall={points}
+      />
+    </View>
+  );
+}
+
+// 42: seed-once. While `streaming` is set, a changed `datasets` prop is ignored; ref.setData still works.
+function SeedOnceProbe() {
+  const ref = React.useRef<LineChartRef>(null);
+  const nextX = React.useRef(3);
+  const [propB, setPropB] = React.useState(false);
+  const [streamingOn, setStreamingOn] = React.useState(true);
+
+  const append = () => {
+    const x = nextX.current++;
+    logRejection(ref.current?.append(0, [{ x, y: Math.round(2 + Math.random() * 8) }]));
+  };
+
+  // 20 points are queued, then setData replaces the datasets in the same tick:
+  // the queued points belonged to the old data and must not appear on the new one.
+  const appendThenSetData = () => {
+    const base = nextX.current;
+    nextX.current += 20;
+    const points = Array.from({ length: 20 }, (_, i) => ({ x: base + i, y: 9 }));
+    logRejection(ref.current?.append(0, points));
+    logRejection(ref.current?.setData(LIVE_SEED_C));
+  };
+
+  return (
+    <View>
+      <Readout
+        text={`datasets prop: ${propB ? 'B (red)' : 'A (indigo)'} | streaming prop: ${streamingOn ? 'on' : 'off'}`}
+      />
+      <View style={ROW}>
+        <Button label="Append point" onPress={append} />
+        <Button label="Toggle datasets prop (A/B)" onPress={() => setPropB((v) => !v)} />
+        <Button label="ref.setData (green)" onPress={() => logRejection(ref.current?.setData(LIVE_SEED_C))} />
+        <Button label="Append 20 + setData" onPress={appendThenSetData} />
+        <Button label="Toggle streaming prop" onPress={() => setStreamingOn((v) => !v)} />
+      </View>
+      <LineChart
+        ref={ref}
+        style={CHART_STYLE}
+        datasets={propB ? LIVE_SEED_B : LIVE_SEED}
+        streaming={streamingOn ? STREAM_ON : undefined}
+      />
     </View>
   );
 }
@@ -935,7 +1208,85 @@ export default function App() {
         expect="'Append next minute' adds 09:07, 09:08 ... (UTC); tapping the new point reports exactly the appended x and ISO time, with zero seconds">
         <TimeAppendProbe />
       </Section>
-      
+
+      {/* ---- Streaming ---- */}
+
+      <Section
+        title="37. Start empty"
+        expect="the chart starts with no line (tell me what the empty chart looks like: legend, axes), and each 'Append point' starts and then extends the line without errors">
+        <StartEmptyProbe />
+      </Section>
+
+      <Section
+        title="38. Stress screen"
+        expect="Start: the line streams and slides (window 100 wide, at most 300 points). Switch on the dev menu's performance monitor and raise the load: 1 dataset x 30 calls x 1 point, then 3 datasets x 60 calls x 100 points (18,000 points/s). Compare '60 calls x 1 point' with '10 calls x 10 points' (6x fewer bridge calls). Tell me where the UI fps drops, and whether 'rejected' ever rises above 0">
+        <StressProbe />
+      </Section>
+
+      <Section
+        title="39. maxPoints"
+        expect="after about 10 seconds the x axis spans only about 50 units: its left edge keeps moving right (labels near 50, 60, 70...) instead of staying at 0; 'Clear' then 'Start' restarts from x 0">
+        <StreamProbe
+          datasets={STREAM_SEED_1}
+          streaming={STREAM_TRIM}
+          callsPerSecond={10}
+          pointsPerCall={1}
+        />
+      </Section>
+
+      <Section
+        title="40. followLatest with visibleXRange"
+        expect="the visible window stays about 30 units wide and slides so the newest point is at the right edge; after 'Stop' it stays where it is">
+        <StreamProbe
+          datasets={STREAM_SEED_1}
+          streaming={STREAM_FOLLOW}
+          callsPerSecond={10}
+          pointsPerCall={1}
+        />
+      </Section>
+
+      <Section
+        title="41. maxFps: 5 vs 60"
+        expect="press Start on both: the 5 fps chart advances in visible steps (about 5 per second, about 6 points per step), the 60 fps chart advances smoothly">
+        <Text style={LABEL}>maxFps: 5</Text>
+        <StreamProbe
+          datasets={STREAM_SEED_1}
+          streaming={STREAM_FPS_5}
+          callsPerSecond={30}
+          pointsPerCall={1}
+        />
+        <Text style={LABEL}>maxFps: 60</Text>
+        <StreamProbe
+          datasets={STREAM_SEED_1}
+          streaming={STREAM_FPS_60}
+          callsPerSecond={30}
+          pointsPerCall={1}
+        />
+      </Section>
+
+      <Section
+        title="42. Seed-once and the queue"
+        expect="with streaming on: 'Append point' adds a point; 'Toggle datasets prop' changes nothing (ignored); 'ref.setData (green)' replaces everything with a green line, and toggling the datasets prop afterwards still changes nothing; 'Toggle streaming prop' to off, then 'Toggle datasets prop', applies it (normal behavior); 'Append 20 + setData' leaves only the green line with its 3 points, none of the 20 queued ones">
+        <SeedOnceProbe />
+      </Section>
+
+      <Section
+        title="43. Change timeReference after appending"
+        expect="append a few minutes, then toggle 'Change timeReference' several times: every point stays and the chart looks identical each time (same labels, same positions); before this increment the appended points vanished">
+        <TimeReferenceProbe />
+      </Section>
+
+      <Section
+        title="44. Unmount while streaming"
+        expect="press Start, then tap 'Hide chart' and 'Show chart' repeatedly, also while it runs: no crash, no red screen, no errors in Logcat; each show starts a fresh empty chart that streams again">
+        <StreamProbe
+          datasets={STREAM_SEED_1}
+          streaming={STREAM_FOLLOW}
+          callsPerSecond={60}
+          pointsPerCall={1}
+          showToggle
+        />
+      </Section>
     </ScrollView>
   );
 }

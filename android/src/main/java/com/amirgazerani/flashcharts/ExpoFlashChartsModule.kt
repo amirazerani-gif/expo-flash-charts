@@ -5,6 +5,7 @@ import com.amirgazerani.flashcharts.line.records.AnimationRecord
 import com.amirgazerani.flashcharts.line.records.LegendRecord
 import com.amirgazerani.flashcharts.line.records.LineDatasetRecord
 import com.amirgazerani.flashcharts.line.records.PointRecord
+import com.amirgazerani.flashcharts.line.records.StreamingRecord
 import com.amirgazerani.flashcharts.line.records.TouchRecord
 import com.amirgazerani.flashcharts.line.records.XAxisRecord
 import com.amirgazerani.flashcharts.line.records.YAxisRecord
@@ -38,6 +39,10 @@ class ExpoFlashChartsModule : Module() {
       }
       Prop("animation") { view: FlashLineChartView, value: AnimationRecord? ->
         view.setAnimation(value)
+      }
+
+      Prop("streaming") { view: FlashLineChartView, value: StreamingRecord? ->
+        view.setStreaming(value)
       }
 
       // Ref methods: JS calls these on the chart's ref. Each receives the native view first,

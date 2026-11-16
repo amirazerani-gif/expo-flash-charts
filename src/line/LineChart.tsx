@@ -9,6 +9,7 @@ import type {
   LineChartRef,
   LineDataset,
   LinePoint,
+  StreamingConfig,
   TouchConfig,
   ValueSelectedEvent,
   XAxisConfig,
@@ -34,6 +35,7 @@ type NativeLineChartProps = {
   legend?: LegendConfig;
   touch?: TouchConfig;
   animation?: AnimationConfig;
+  streaming?: StreamingConfig;
   onValueSelected?: (event: { nativeEvent: ValueSelectedEvent }) => void;
   onNothingSelected?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -64,6 +66,7 @@ export default function LineChart({
   legend,
   touch,
   animation,
+  streaming,
   onValueSelected,
   onNothingSelected,
   style,
@@ -105,6 +108,7 @@ export default function LineChart({
       legend={legend}
       touch={touch}
       animation={animation}
+      streaming={streaming}
       onValueSelected={onValueSelected ? handleValueSelected : undefined}
       onNothingSelected={onNothingSelected ? handleNothingSelected : undefined}
       style={style}

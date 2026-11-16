@@ -152,14 +152,26 @@ export type AnimationConfig = {
   easing?: AnimationEasing;
 };
 
+/**
+ * Passing `streaming` (even as `{}`) turns streaming mode on, for charts fed through `ref.append`.
+ * With it set, `datasets` only seeds the chart once and `ref.setData` replaces the data afterwards.
+ * Points added within one frame are drawn together: the chart redraws at most once per frame,
+ * never once per `append` call.
+ */
 export type StreamingConfig = {
-  /** Oldest points are dropped past this count. */
+  /** Each dataset drops its oldest points beyond this count. Default: no limit. */
   maxPoints?: number;
-  /** Scroll the viewport to the newest point as data arrives. */
+  /**
+   * Keep the newest point in view as data arrives. Default: false. It keeps following even if the
+   * user drags away, so set `touch.drag: false` if the chart should not be scrolled by hand.
+   */
   followLatest?: boolean;
-  /** Width of the visible x window while following. */
+  /**
+   * Width of the visible x window, in data units (milliseconds on a time axis). It is re-applied after
+   * every update, so it also takes over from `ref.setVisibleXRange`. Default: show all data.
+   */
   visibleXRange?: number;
-  /** Upper bound on redraws per second. */
+  /** Upper bound on redraws per second. Default: 30. */
   maxFps?: number;
 };
 
@@ -174,10 +186,12 @@ export type ValueSelectedEvent = {
 
 export type LineChartProps = {
   /**
-   * Chart data. Whenever this prop changes it replaces everything on the chart, including points added
-   * with `ref.append`, so keep the array stable (a module-level constant or `useMemo`) when you use the
-   * ref methods. When `streaming` is set, this only seeds the chart once on
-   * mount; use `ref.setData` to replace data afterwards.
+   * Chart data. Changing its content replaces everything on the chart, including points added with
+   * `ref.append`, so keep the array stable (a module-level constant or `useMemo`).
+   * When `streaming` is set, this only seeds the chart once on mount and later changes are ignored; use
+   * `ref.setData` to replace data afterwards.
+   * To start an empty stream, seed it with datasets whose `data` is `[]`: they define the labels and
+   * styles, and `ref.append` fills them.
    */
   datasets: LineDataset[];
   xAxis?: XAxisConfig;
@@ -186,6 +200,7 @@ export type LineChartProps = {
   legend?: LegendConfig;
   touch?: TouchConfig;
   animation?: AnimationConfig;
+  /** Turns streaming mode on for `ref.append`. See `StreamingConfig`. */
   streaming?: StreamingConfig;
   /**
    * Called when a point is selected by tapping, or by dragging across the chart. Fires when the
@@ -202,22 +217,32 @@ export type LineChartProps = {
  * so each returns a Promise. It resolves when the chart has been updated and rejects, with a message,
  * when the call is invalid (see each method).
  */
+/**
+ * Methods you call through a ref: `ref.current?.append(...)`. Every call crosses to the native side,
+ * so each returns a Promise. It rejects, with a message, when the call is invalid (see each method).
+ */
 export type LineChartRef = {
   /**
-   * Adds points to the end of one dataset and redraws once.
+   * Adds points to the end of one dataset.
    * - Points must be in ascending x order, at or after the dataset's last x. The native library assumes sorted data.
    * - x is a real value: `xAxis.timeReference` is subtracted for you.
+   * - Resolves when the points are accepted. They are drawn on the next frame, and calls made within
+   *   one frame are drawn together, so the chart is not yet updated at the moment the Promise resolves.
    * - Rejects if the chart has no data or `datasetIndex` does not exist.
-   * - Appended points live only in the native chart. A changed `datasets` prop or a `setData` call replaces them,
-   *   and so does changing `xAxis.timeReference`, so set the reference once before you start appending.
+   * - A changed `datasets` prop or `setData` replaces appended points (with `streaming` set, only `setData` does).
+   * - Every call crosses to native, so send several points per call when you have them.
    */
   append(datasetIndex: number, points: LinePoint[]): Promise<void>;
   /**
-   * Replaces all datasets. Same effect as passing a new `datasets` prop, including playing the
-   * `animation` prop if you set one.
+   * Replaces all datasets and discards points that are still waiting to be drawn. Without `streaming`
+   * it has the same effect as passing a new `datasets` prop, and it plays the `animation` prop if you set one.
    */
   setData(datasets: LineDataset[]): Promise<void>;
-  /** Removes all data and leaves the chart empty. Same as `setData([])`. */
+  /**
+   * Removes every point from every dataset and discards points still waiting to be drawn. The datasets
+   * themselves stay (labels, colors, axes), so `ref.append` keeps working straight away.
+   * Use `setData([])` to remove the datasets as well.
+   */
   clear(): Promise<void>;
   /**
    * Moves the left edge of the visible window to `x`, a real x value. It only has a visible effect
@@ -227,7 +252,8 @@ export type LineChartRef = {
   moveToX(x: number): Promise<void>;
   /**
    * Sets the widest x range that is visible at once, in data units. A chart holding 50 units of data
-   * and a range of 10 zooms in to show about 10 units.
+   * and a range of 10 zooms in to show about 10 units. With `streaming.visibleXRange` set, that value
+   * is re-applied after every update and takes over.
    * Rejects if the chart has no data yet.
    */
   setVisibleXRange(range: number): Promise<void>;
