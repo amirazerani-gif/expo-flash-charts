@@ -3,6 +3,7 @@ package com.amirgazerani.flashcharts.line.mappers
 import com.amirgazerani.flashcharts.line.model.DatasetModel
 import com.amirgazerani.flashcharts.line.records.StreamingRecord
 import com.github.mikephil.charting.charts.LineChart
+import com.github.mikephil.charting.data.LineDataSet
 
 private const val DEFAULT_MAX_FPS = 30
 
@@ -24,8 +25,12 @@ internal fun trimOldPoints(chart: LineChart, models: List<DatasetModel>, maxPoin
         val excess = model.points.size - limit
         if (excess <= 0) return@forEachIndexed
         model.points.subList(0, excess).clear()
-        val set = data.getDataSetByIndex(index) ?: return@forEachIndexed
-        repeat(excess) { set.removeFirst() }
+        val set = data.getDataSetByIndex(index) as? LineDataSet ?: return@forEachIndexed
+        val entries = set.values
+        val drop = excess.coerceAtMost(entries.size)
+        // One new list and one min/max recalculation for the whole trim. Removing the entries one by one
+        // (removeFirst) rescans the dataset every time: `excess` full scans per flush.
+        set.values = ArrayList(entries.subList(drop, entries.size))
     }
 }
 
